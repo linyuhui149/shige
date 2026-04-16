@@ -1,0 +1,58 @@
+name: Build iOS IPA (Unsigned)
+
+on:
+  workflow_dispatch: # 允许通过 GitHub 网页手动点击运行
+  push:
+    branches: [ "main", "master" ]
+
+jobs:
+  build:
+    name: Build iOS App
+    runs-on: macos-latest
+
+    steps:
+      - name: ⬇️ 检出代码
+        uses: actions/checkout@v4
+
+      - name: ⚙️ 设置 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18.x'
+
+      - name: 📦 安装全局模块
+        run: npm install
+
+      - name: 🔄 生成网页资源并同步至工程
+        run: |
+          npm run build
+          # 在云端现场生成全新的苹果原生源码工程（以避开上传时的诸多限制）
+          npx cap add ios
+          npx cap sync ios
+
+      - name: 🛠️ 打包 iOS 原生项目 (跳过签名)
+        run: |
+          cd ios/App
+          # 安装 iOS CocoaPods 依赖
+          pod install
+          # 禁用苹果的高门槛证书签名进行无签名打包
+          xcodebuild clean archive \
+            -workspace App.xcworkspace \
+            -scheme App \
+            -configuration Release \
+            -archivePath $PWD/build/App.xcarchive \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: 📦 转换打包为 IPA 格式
+        run: |
+          cd ios/App/build
+          mkdir Payload
+          cp -r App.xcarchive/Products/Applications/App.app Payload/
+          zip -qr app-unsigned.ipa Payload
+          
+      - name: 🚀 上传并生成提供下载的 IPA 安装包
+        uses: actions/upload-artifact@v4
+        with:
+          name: iOS-Hymn-App-Unsigned
+          path: ios/App/build/app-unsigned.ipa
